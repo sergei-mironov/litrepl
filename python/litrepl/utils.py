@@ -1,6 +1,8 @@
 from textwrap import dedent, wrap
 from re import match as re_match, compile as re_compile
-from typing import Iterable, List, Optional
+from typing import Iterable, List, Optional, Set
+from io import StringIO
+from tokenize import TokenError, generate_tokens
 from os import unlink, system
 from hashlib import sha256
 from .types import CursorPos, LitreplException
@@ -25,31 +27,48 @@ def escape(text, pat:str):
 
 
 LEADSPACES=re_compile('^([ \t]*)')
+CONTINUATION=re_compile(r'^(?:elif|else|except|finally)\b')
+
+def _multiline_token_lines(code:str)->Set[int]:
+  """ Return 1-based line numbers inside multi-line tokens. """
+  result:Set[int]=set()
+  try:
+    for token in generate_tokens(StringIO(code).readline):
+      if token.start[0]<token.end[0]:
+        result.update(range(token.start[0]+1,token.end[0]))
+  except (TokenError,SyntaxError):
+    # Code sections can be incomplete. Leave syntax errors to the interpreter.
+    pass
+  return result
 
 def fillspaces(code:str, suffix:str)->str:
   """ Replace empty lines of a multi-line `code` with the lines filled with
-  previous line's leading spaces, followed by `suffix` (typically a Python comment)."""
+  previous line's leading spaces, followed by `suffix` (typically a Python comment).
+  Leave empty lines inside string literals unchanged. """
   def _leadspaces(line:str)->str:
     m=re_match(LEADSPACES,line)
     return str(m.group(1)) if m else ''
-  lines=code.split('\n')
-  if len(lines)<=0:
+  if '\n\n' not in code:
     return code
-  acc=[lines[0]]
-  nempty=0
+  protected=_multiline_token_lines(code)
+  lines=code.split('\n')
+  pending:List[int]=[]
   spaces=_leadspaces(lines[0])
-  for line in lines[1:]:
-    if len(line)==0:
-      nempty+=1
-    else:
-      spaces2=_leadspaces(line)
-      if nempty>0:
-        acc.extend(['' if len(spaces2)==0 else spaces+suffix]*nempty)
-        nempty=0
-      acc.append(line)
-      spaces=spaces2
-  acc.extend(['']*nempty)
-  return '\n'.join(acc)
+  for i,line in enumerate(lines[1:],start=1):
+    if not line:
+      if i+1 not in protected:
+        pending.append(i)
+      continue
+    # Only the next line of code determines whether the block continues.
+    if not line.strip() or line.lstrip().startswith('#'):
+      continue
+    spaces2=_leadspaces(line)
+    if spaces2 or CONTINUATION.match(line):
+      for j in pending:
+        lines[j]=spaces+suffix
+    pending.clear()
+    spaces=spaces2
+  return '\n'.join(lines)
 
 def fmterror(s:str) -> str:
   return ' '.join(dedent(s).split('\n'))
