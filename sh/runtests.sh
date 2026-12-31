@@ -654,12 +654,41 @@ If-true, 33!
 EOF
 
 cat >source.py <<"EOF"
+if False:
+  print('if')
+
+elif False:
+  print('elif')
+
+# A comment at column zero does not end the statement.
+else:
+  print('else')
+
+try:
+  raise ValueError
+
+except ValueError:
+  print('except')
+
+finally:
+  print('finally')
+EOF
+cat source.py | runlitrepl eval-code python >out.txt
+diff -u out.txt - <<"EOF"
+else
+except
+finally
+EOF
+
+cat >source.py <<"EOF"
 def foo():
     def _bar():
       return 33
 
+# Still part of foo.
     print(_bar())
 
+# Back at the top level.
 foo()
 EOF
 cat source.py | runlitrepl eval-code python >out.txt
@@ -667,8 +696,6 @@ diff -u out.txt - <<"EOF"
 33
 EOF
 
-# TODO: Re-enable when https://github.com/ipython/ipython/issues/14246 is fixed
-if echo $LITREPL_TEST_PYTHON_INTERPRETER | grep -q ipython ; then
 cat >source.py <<"EOF"
 from textwrap import dedent
 def foo():
@@ -677,6 +704,7 @@ def foo():
 
     bb
     ''').strip())
+
 foo()
 EOF
 cat source.py | runlitrepl --debug=0 eval-code python >out.txt
@@ -685,7 +713,6 @@ aa
 
 bb
 EOF
-fi
 
 runlitrepl stop
 )} #}}}
